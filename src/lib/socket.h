@@ -49,14 +49,16 @@ class server {
 class client {
   int fd;
   int port;
+  std::string host;
 
  public:
   /**
-   * Creates a TCP connection on localhost to the specified port for the client
+   * Creates a TCP client targeting the specified host and port
    *
    * @param server_port The server's port
+   * @param host The server's hostname or IP address
    */
-  client(int server_port);
+  client(int server_port, std::string host = "127.0.0.1");
   /**
    * Starts the client
    */

@@ -1,5 +1,6 @@
 #include "socket.h"
 
+#include <netdb.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <sys/socket.h>
@@ -10,34 +11,51 @@
 #include <iostream>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "notificationhub.h"
 #include "transaction.h"
 #include "util.h"
 
-deft::client::client(int server_port) {
-  deft::client::port = server_port;
-  std::cout << "[INFO] Client started on port " << port << std::endl;
+deft::client::client(int server_port, std::string host)
+    : fd(-1), port(server_port), host(std::move(host)) {
+  std::cout << "[INFO] Client configured for " << this->host << ":" << port
+            << std::endl;
 }
 
 void deft::client::start() {
-  if ((deft::client::fd = socket(AF_INET, SOCK_STREAM, 0)) < 0) {
-    perror("Socket error");
+  struct addrinfo hints{};
+  hints.ai_family = AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+
+  struct addrinfo *res = nullptr;
+  std::string port_str = std::to_string(port);
+  int err = getaddrinfo(host.c_str(), port_str.c_str(), &hints, &res);
+  if (err != 0) {
+    std::cerr << "getaddrinfo error: " << gai_strerror(err) << std::endl;
     _exit(1);
   }
 
-  struct sockaddr_in addr{};
-  addr.sin_family = AF_INET;
-  addr.sin_port = htons(deft::client::port);
-  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  for (struct addrinfo *p = res; p != nullptr; p = p->ai_next) {
+    fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+    if (fd < 0) {
+      continue;
+    }
+    if (connect(fd, p->ai_addr, p->ai_addrlen) == 0) {
+      break;
+    }
+    close(fd);
+    fd = -1;
+  }
 
-  if ((connect(deft::client::fd, (sockaddr *)&addr, sizeof(addr))) < 0) {
+  freeaddrinfo(res);
+
+  if (fd < 0) {
     perror("Connect error");
-    close(deft::client::fd);
     _exit(1);
   }
 
-  std::cout << "[INFO] Connected to client" << std::endl;
+  std::cout << "[INFO] Connected to " << host << ":" << port << std::endl;
 }
 
 bool deft::client::sendb(const std::string &buff) {
@@ -50,12 +68,14 @@ std::optional<std::string> deft::client::recvb() {
 
 deft::client::~client() {
   std::cout << "[INFO] Socket freed" << std::endl;
-  close(deft::client::fd);
+  if (fd >= 0) {
+    close(deft::client::fd);
+  }
 }
 
 deft::server::server(int port, deft::IKeyValueStore &store,
                      deft::notification_hub &hub)
-    : port(port), store(store), hub(hub) {
+    : fd(-1), port(port), store(store), hub(hub) {
   std::cout << "[INFO] Server started on port " << port << std::endl;
 }
 
@@ -76,7 +96,7 @@ void deft::server::start() {
   struct sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_port = htons(deft::server::port);
-  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  addr.sin_addr.s_addr = htonl(INADDR_ANY);
 
   if ((bind(deft::server::fd, (sockaddr *)&addr, sizeof(addr)) < 0)) {
     perror("Bind error");

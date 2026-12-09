@@ -1,10 +1,19 @@
+#include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <string>
 
 #include "lib/socket.h"
 
-int main() {
-  auto client = std::make_unique<deft::client>(5732);
+int main(int argc, char* argv[]) {
+  const char* env_host = std::getenv("DEFT_HOST");
+  const char* env_port = std::getenv("DEFT_PORT");
+
+  std::string host = (argc > 1) ? argv[1] : (env_host ? env_host : "127.0.0.1");
+  int port = (argc > 2) ? std::stoi(argv[2])
+                        : (env_port ? std::stoi(env_port) : 5732);
+
+  auto client = std::make_unique<deft::client>(port, host);
   client->start();
 
   while (true) {
